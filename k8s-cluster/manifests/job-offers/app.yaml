@@ -2,7 +2,7 @@
 # app-job-offers. Internal only (called via Feign by app-candidates) — no
 # LoadBalancer, ClusterIP is enough. Datasource in the image's baked-in
 # docker/application.yml already matches the in-namespace Postgres Service
-# name, so no config override needed here (unlike app-candidates).
+# name; only the SSO introspection URL is overridden (env below).
 
 apiVersion: apps/v1
 kind: Deployment
@@ -10,7 +10,9 @@ metadata:
   name: app-job-offers
   namespace: job-offers
 spec:
-  replicas: 2
+  # 3 since 2026-10-31: with 2, both replicas sat at their 3-CPU limit
+  # (47-53% throttled) and the 10-min 2100 rps run lost 5.8% to 503s.
+  replicas: 3
   # See k8s-cluster/manifests/candidates/app.yaml — default maxSurge=25%
   # deadlocks against the hard anti-affinity below when there's exactly one
   # node per app replica and no spare capacity for a surge pod.
@@ -40,6 +42,18 @@ spec:
       # self-reinforcing Gateway connection-imbalance from two app replicas
       # sharing a node).
       affinity:
+        # Not on a D0 board (worker-6): it burns 10-23% more CPU per request
+        # and this app is the busiest on the request path — see
+        # k8s-cluster/RPS-SCALING.md, "Known issue". Label set by
+        # ansible/cluster-init.yml from inventory.ini.
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: bcm2712-stepping
+                    operator: In
+                    values:
+                      - c1
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
@@ -59,7 +73,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: app-job-offers
-          image: 192.168.10.190:5000/app-job-offers:50ae17e
+          image: 192.168.10.190:5000/app-job-offers:63252da
           # See k8s-cluster/manifests/candidates/app.yaml for the rationale
           # (JDK's 10s negative DNS cache turns one transient lookup failure
           # into a ~10s cascade of hard errors for every request; -Xms = -Xmx
@@ -88,6 +102,9 @@ spec:
               value: "false"
             - name: OTEL_JAVAAGENT_EXTENSIONS
               value: "./otel-metrics-filter.jar"
+            # See k8s-cluster/manifests/candidates/app.yaml.
+            - name: OTEL_DEMO_TRACES_SAMPLING_ALWAYS_KEPT_HOSTS
+              value: hydra.sso.svc.cluster.local
             - name: OTEL_INSTRUMENTATION_COMMON_CONTROLLER_TELEMETRY_ENABLED
               value: "true"
             # Emits the db.client.operation.duration histogram behind the DB panels
@@ -102,6 +119,9 @@ spec:
             # Compose keeps the agent's OTLP log export (no Alloy there).
             - name: OTEL_LOGS_EXPORTER
               value: none
+            # Every incoming token is checked in the SSO (Hydra admin port, k8s-cluster/manifests/sso/hydra.yaml).
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_OPAQUETOKEN_INTROSPECTIONURI
+              value: http://hydra.sso.svc.cluster.local:4445/admin/oauth2/introspect
           readinessProbe:
             httpGet:
               path: /actuator/health

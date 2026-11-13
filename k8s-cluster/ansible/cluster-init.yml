@@ -61,7 +61,7 @@
         kubeadm_join_command: "{{ join_command_raw.stdout }}"
 
 - name: Join the rest of the cluster
-  hosts: k8s_database:k8s_observability:k8s_platform:k8s_workers
+  hosts: k8s_database:k8s_observability:k8s_platform:k8s_sso:k8s_workers
   become: true
   tasks:
     - name: Check whether this node already joined the cluster
@@ -99,4 +99,19 @@
         kubectl --kubeconfig={{ kubeconfig_path }}
         taint node {{ item }} role=platform:NoSchedule --overwrite
       loop: "{{ groups['k8s_platform'] }}"
+      changed_when: true
+
+    - name: Taint SSO nodes (role=sso:NoSchedule)
+      ansible.builtin.command: >
+        kubectl --kubeconfig={{ kubeconfig_path }}
+        taint node {{ item }} role=sso:NoSchedule --overwrite
+      loop: "{{ groups['k8s_sso'] }}"
+      changed_when: true
+
+    # app-job-offers requires bcm2712-stepping=c1 (see its app.yaml).
+    - name: Label nodes with their BCM2712 stepping (bcm2712-stepping=c1|d0)
+      ansible.builtin.command: >
+        kubectl --kubeconfig={{ kubeconfig_path }}
+        label node {{ item }} bcm2712-stepping={{ hostvars[item].bcm2712_stepping }} --overwrite
+      loop: "{{ groups['k8s_all'] }}"
       changed_when: true
