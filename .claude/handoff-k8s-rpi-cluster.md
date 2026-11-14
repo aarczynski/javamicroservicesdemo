@@ -18,7 +18,8 @@ Prometheus/Loki/Grafana/Headlamp/Hubble + Tempo w architekturze `tempo-distribut
 `app-candidates`); 8× C1 → `platform-1`, `db-1/2`, `worker-1..5`. `app-job-offers` ma `nodeAffinity`
 `bcm2712-stepping=c1` (etykieta z `inventory.ini`, `cluster-init.yml`). Docelowo 15 płytek, plan w pkt 11b.
 
-**Klaster stoi na branchu `experiment/sso`** (wypchnięty, niezmergowany), obrazy appek `63252da`. Podbicie
+**Klaster stoi na branchu `chore/dependency-upgrade`** (2026-11-13, jeszcze niezacommitowany; `experiment/sso`
+zmergowany do `main`), obrazy appek `deps-2026-11-13` (tag zamiast sha, bo zmiany niezacommitowane) — pkt 11e. Poprzednie podbicie
 zależności wdrożone w całości 2026-10-15: Cilium 1.20.2, Gateway API v1.6.2, Strimzi 1.3.0, Prometheus chart
 29.37.0, Loki 18.15.1, tempo-distributed 3.12.0, otel-collector 0.162.0 (chart 0.176.0), Alloy 1.13.1, Grafana
 13.1.8 (chart 13.6.0 — 13.2 ma regres z toastem „Unauthorized” dla anonimów, grafana/grafana#131876, poprawka
@@ -174,23 +175,34 @@ stojącym kilka godzin.
      nieruszane.
      Screenshoty z runu z poprawką: `k8s-cluster/rps-history/2026-11-02-sso-2500/` (skrypt: headless Chrome przez
      CDP, panele `d-solo` 1000×380 ×2, ciemny motyw).
-   - **Do rozplanowania przy 15. płytce:**
-     - Gateway: MetalLB L2 = cały ruch na jednym node'zie, druga replika nic nie da. Najpierw zmniejszyć koszt
-       requestu (podejrzenie: `envoy-access-log-enabled: "true"` w `cilium-config` → logi L7 do agenta Cilium,
-       stąd jego ~1,16 CPU — do zmierzenia). Inaczej drugi adres LB z drugiego node'a C1 (podział ruchu po stronie
-       klienta) albo BGP/ECMP (czy ER7406 ma BGP — niesprawdzone).
-     - Gdzie dać 7. D0: kandydaci to role, które mało biorą (SSO, druga replika czegoś lekkiego) albo kolejna
-       replika `app-candidates` (na D0 droższa o 10–23%). `app-job-offers` i Gateway tylko na C1.
-     - Czy SSO potrzebuje osobnej płytki: przy cache'u introspekcji bierze ~0,016 CPU w sumie — jej płytka mogłaby
-       przejąć coś innego (np. observability albo master tylko z tolerancją), zwalniając D0 na workera.
-     - Po każdej zmianie ról: 10-min test przy 2500 rps (rozgrzewka przed nim, pkt 11c).
+   - **Decyzja 2026-11-14: 15. płytka (D0) = `db-3` (`.52`) z `postgres-hydra`.** Hydra zostaje na `sso-1`, Gateway
+     na C1 `platform-1`, żadna istniejąca płytka nie zmienia roli. `postgres-hydra` bierze ~0,015 CPU, więc D0 mu
+     nie szkodzi; `postgres-candidates`/`postgres-job-offers` zostają na C1. Rozważone i odrzucone: `db-3` na C1
+     (zamiana z `platform-1`) — Gateway (86% przy 2500 rps na C1) zszedłby na D0. Repo już przygotowane:
+     `inventory.ini` (wpis `k8s-rpi-db-3`, **MAC do uzupełnienia**), `sso/postgres.yaml` (`nodeSelector` `db-3`,
+     tolerancja `role=database`). Taint i etykieta `bcm2712-stepping` idą z grupy `k8s_database` w `cluster-init.yml`;
+     nowej wartości taintu nie ma, więc DaemonSety nie wymagają zmian.
+     Fizyczny układ (3×5, ustalony z userem):
+     | | kol. 1 | kol. 2 | kol. 3 | kol. 4 | kol. 5 |
+     |---|---|---|---|---|---|
+     | A | master (D0) | observability-1 (D0) | db-1 (C1) | worker-1 (C1) | worker-4 (C1) |
+     | B | sso-1 (D0) | observability-2 (D0) | db-2 (C1) | worker-2 (C1) | worker-5 (C1) |
+     | C | platform-1 (C1) | observability-3 (D0) | db-3 (D0) | worker-3 (C1) | worker-6 (D0) |
+     Kolumny: sterowanie/wejście, observability, bazy, Java ×2.
+     **Przeniesienie `postgres-hydra`:** PVC `local-path` ma PV przypięty do `sso-1`, więc sam `kubectl apply` zostawi
+     poda w `Pending`. Kolejność: `pg_dump` z obecnego poda → usunąć Deployment i PVC `postgres-hydra` → `make
+     k8s-deploy-sso` (nowy PVC na `db-3`, Hydra robi `migrate sql up`) → `pg_restore` dumpa → restart Hydry. Bez
+     restore'u: usunąć i ponownie zaaplikować Job `hydra-clients`, a potem zrestartować obie appki (stare tokeny
+     przestaną przechodzić introspekcję po 60 s cache'u w `app-job-offers`).
+     Po zmianie: 10-min test przy 2500 rps po rozgrzewce. Ogon wyznacza replika `app-candidates` na D0 `worker-6`
+     (2026-11-14, po podbiciu zależności: ~2,6 z 3 CPU, throttling 18–25%; C1 ~2,25 CPU, ~1%).
    - Przy zmianie ról: nowe wartości taintów → tolerancje w pięciu DaemonSetach (`CLAUDE.md`), rezerwacje DHCP w
      Omadzie (wymagają restartu płytki), `known_hosts` po zmianie IP (stary klucz `.15` blokował SSH 2026-10-31).
    - Dołączenie płytki (zrobione tak dla worker-6, 2026-10-31): rezerwacja + nazwa klienta przez Omada Open API,
      restart płytki, wpis w `inventory.ini` (z `bcm2712_stepping`),
      `ansible-playbook ... playbook.yml --limit <host>`, `... cluster-init.yml --limit k8s-rpi-master,<host>`.
 
-11c. **SSO: Ory Hydra (branch `experiment/sso`, 2026-10-26 – 2026-10-31, wypchnięty, niezmergowany).** Opis
+11c. **SSO: Ory Hydra (branch `experiment/sso`, 2026-10-26 – 2026-10-31, zmergowany do `main` 2026-11-13).** Opis
    działania w README („SSO”) i `CLAUDE.md`; wynik w RPS-SCALING (2026-10-31). Tu tylko to, czego tam nie ma:
    - Ustalenia z userem: SSO lekkie (**nie Keycloak**), walidacja tokenu **introspekcją w SSO, nie lokalnie** (bez
      JWT/JWKS). Cache introspekcji 60 s zaakceptowany 2026-10-28; 1 replika Hydry ma wystarczyć.
@@ -218,8 +230,38 @@ stojącym kilka godzin.
        `<db>|postgres` bez requestu — w candidates częściej (pula 40×3 vs 10×3).
      - Świeżo wdrożone pody: pierwsze ~3 min ~1000 rps (JIT) — przed pomiarem rozgrzewka
        `maxRps=1800 stepDuration=1m ramps=3`.
-   - Nie zrobione: weryfikacja observability z `CLAUDE.md` (w tym linki logi ↔ trace) w Compose i na minikube po
-     zmianach SSO — na klastrze trace'y z Hydrą sprawdzone ręcznie.
+   - Weryfikacja observability z `CLAUDE.md` (w tym linki logi ↔ trace) w Compose i na minikube zrobiona 2026-11-13
+     razem z podbiciem zależności (pkt 11e) — wszystko przechodzi, spany Hydry dołączają do trace'u appki.
+
+11e. **Podbicie zależności 2026-11-13 (branch `chore/dependency-upgrade`).** Zrobione i sprawdzone w Compose i na
+   minikube: Gradle 9.9.1, Spring Boot 4.1.2, Spring Cloud 2025.1.4, Flyway 13.12.2, Instancio 6.2.1, agent OTel
+   2.33.1 (SDK 1.67.0), Postgres 18.7 (też manifesty k8s), Prometheus v3.16.0 / Grafana 13.3.1 (Compose), Loki
+   3.7.10, Tempo 3.1.1, otel-collector 0.165.0 (obraz Compose), k6 2.4.0, grpc-health-probe v0.4.62.
+   - SDK 1.67 zwraca no-op tracer, gdy `SdkTracerProvider` nie ma żadnego span processora — test musi go dodać.
+   - Deprecacja `Configuration.setVisible` (Gradle 11) pochodzi z pluginu Gatlinga 3.16.0 (najnowszy) — czekać na
+     jego nową wersję.
+   - **Charty Helm** (podbite w `bootstrap.sh`/`minikube-bootstrap.sh` i nagłówkach values, `helm upgrade` na
+     minikube przeszedł, observability OK): Cilium 1.20.2→1.20.4 (Envoy 1.37→1.39), Gateway API CRD v1.6.2→v1.6.3
+     (to, co Cilium 1.20.3+ ma u siebie; v1.7.0 już jest, ale Cilium 1.20 go nie celuje), MetalLB 0.16.1→0.16.2,
+     Strimzi 1.3.0→1.3.1 + Kafka 4.3.1→4.3.2 (`kafka-cluster.yaml`, `metadataVersion` bez zmian), prometheus
+     29.37.0→29.47.2, Loki 18.15.1→21.2.3, tempo-distributed 3.12.0→3.29.0, otel-collector 0.176.0→0.178.3 (obraz
+     0.165.0), Alloy 1.13.1→1.15.0, Grafana chart 13.6.0→14.4.1 + obraz 13.1.8→13.3.1 (poprawka #131892 jest w
+     historii v13.3.1), Headlamp 0.45.0→0.46.0, prometheus-adapter 5.3.0→5.4.1.
+     - Loki 20+: schemat values odrzuca nieznane klucze najwyższego poziomu — usunięty `minio:` z `values-loki.yaml`.
+       Poza tym render 18 vs 21 z naszymi values różni się tylko obrazami.
+     - tempo-distributed: anti-affinity distributor/querier/query-frontend z wymaganej na preferowaną (u nas bez
+       znaczenia — komponenty i tak przypięte `nodeSelector`em).
+   - **Wdrożone na klaster 2026-11-13** (`make k8s-bootstrap`, potem `IMAGE_TAG=deps-2026-11-13 make k8s-deploy`):
+     wszystkie charty, CRD, Kafka 4.3.2, Postgresy 18.7, obrazy appek; weryfikacja observability z `CLAUDE.md` OK.
+     Przetoczenie Cilium (DaemonSet, po 2 node'y) trwało ~15 min — w tym czasie pody na przetaczanych node'ach
+     wiszą w `ContainerCreating`, a rejestr `.190` bywa nieosiągalny (push z Maca: `connection refused`/timeout —
+     po ustabilizowaniu przeszedł sam). Przed bootstrapem appki chodziły na `token-dedup-1`, nie na `63252da` z
+     manifestu.
+   - **Zostało:** k6 2.4.0 dla `load-background` (`make k8s-deploy-load-background` taguje sha `HEAD`, więc dopiero po
+     commicie), po commicie przepiąć obrazy appek z `deps-2026-11-13` na sha, potem 10-min test 2500 rps (po ~2,5 h
+     rozgrzewki).
+   - Świadomie poza tym podbiciem: Kubernetes 1.36.4 → 1.37.2 (albo patch 1.36.6) — `kubeadm upgrade` node po
+     node'zie, osobna operacja (`kubernetes_version` w `ansible/group_vars/all.yml`).
 
 11d. **Monitoring Postgresa od środka na klastrze (dodane 2026-11-02, user: „warto zrobić”).** Dziś dashboard
    „Postgres Usage” na klastrze pokazuje tylko CPU/pamięć kontenera, pulę Hikari (widok appki) i dysk node'a, a

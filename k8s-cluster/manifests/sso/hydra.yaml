@@ -5,7 +5,7 @@
 # Hydra sees a handful of introspections per minute instead of one per request. Mirrors compose.yml's hydra
 # service. The admin port has no auth of its own — ClusterIP only, never exposed through the Gateway.
 #
-# Runs on sso-1 (D0, role=sso taint, 192.168.10.60), next to its Postgres. One replica is plenty with the cache:
+# Runs on sso-1 (D0, role=sso taint, 192.168.10.60); its Postgres is on db-3. One replica is plenty with the cache:
 # ~0.0013 CPU at 2100 rps.
 
 apiVersion: v1

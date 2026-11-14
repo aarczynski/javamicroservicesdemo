@@ -83,8 +83,8 @@ patches:
     patch: |-
       - op: remove
         path: /spec/template/spec/affinity
-  # Hydra, its Postgres and the client registration Job are pinned to the RPi sso node (taint role=sso,
-  # nodeSelector on k8s-rpi-sso-1) — same stripping as the other pinned workloads above.
+  # Hydra and the client registration Job are pinned to the RPi sso node (taint role=sso, k8s-rpi-sso-1),
+  # its Postgres to db-3 (taint role=database) — same stripping as the other pinned workloads above.
   - target:
       kind: Deployment
       name: postgres-hydra
