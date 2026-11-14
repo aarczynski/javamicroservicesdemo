@@ -1,5 +1,5 @@
 # helm repo add metallb https://metallb.github.io/metallb
-# helm upgrade --install metallb metallb/metallb -n metallb-system -f values-metallb.yaml --version 0.16.1
+# helm upgrade --install metallb metallb/metallb -n metallb-system -f values-metallb.yaml --version 0.16.2
 #
 # Previously applied via ad-hoc `--set` flags on the CLI (see git history /
 # handoff for the original 2026-08-26 command) — tracked here now so the

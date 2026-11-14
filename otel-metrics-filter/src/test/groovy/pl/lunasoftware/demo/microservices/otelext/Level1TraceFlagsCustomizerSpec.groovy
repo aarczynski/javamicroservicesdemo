@@ -1,6 +1,8 @@
 package pl.lunasoftware.demo.microservices.otelext
 
+import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter
 import io.opentelemetry.sdk.trace.SdkTracerProvider
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import spock.lang.Specification
 
 class Level1TraceFlagsCustomizerSpec extends Specification {
@@ -9,6 +11,7 @@ class Level1TraceFlagsCustomizerSpec extends Specification {
         given:
         def tracerProvider = SdkTracerProvider.builder()
                 .setIdGenerator(new Level1TraceFlagsCustomizer.UnflaggedRandomIdGenerator())
+                .addSpanProcessor(SimpleSpanProcessor.create(InMemorySpanExporter.create()))
                 .build()
 
         when:

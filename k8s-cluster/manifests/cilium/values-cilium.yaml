@@ -1,14 +1,14 @@
 # helm repo add cilium https://helm.cilium.io/
-# helm upgrade cilium cilium/cilium -n kube-system -f values-cilium.yaml --version 1.20.2
+# helm upgrade cilium cilium/cilium -n kube-system -f values-cilium.yaml --version 1.20.4
 #
 # Mirrors the values Cilium was originally bootstrapped with (cluster.name,
 # hubble, ipam, operator, routingMode/tunnelProtocol), plus kube-proxy
 # replacement + Gateway API — added 2026-08-27 to unlock Cilium Gateway API
 # as the ingress path, without introducing a separate ingress controller.
 #
-# Gateway API CRDs (standard channel, v1.6.2 — Cilium 1.20 requires >= v1.6.1)
+# Gateway API CRDs (standard channel, v1.6.3 — Cilium 1.20 requires >= v1.6.1)
 # must be installed separately before this upgrade:
-#   kubectl apply --server-side -f https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.2/config/crd/standard/gateway.networking.k8s.io_gatewayclasses.yaml
+#   kubectl apply --server-side -f https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.3/config/crd/standard/gateway.networking.k8s.io_gatewayclasses.yaml
 #   (...gateways, httproutes, referencegrants, grpcroutes, backendtlspolicies,
 #   tlsroutes — same pattern)
 #

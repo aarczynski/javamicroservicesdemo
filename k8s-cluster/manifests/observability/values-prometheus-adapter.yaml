@@ -1,5 +1,5 @@
 # helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-# helm install prometheus-adapter prometheus-community/prometheus-adapter -n observability -f values-prometheus-adapter.yaml --version 5.3.0
+# helm install prometheus-adapter prometheus-community/prometheus-adapter -n observability -f values-prometheus-adapter.yaml --version 5.4.1
 #
 # Bridges PromQL -> the external.metrics.k8s.io API, so HPA can scale
 # app-candidates on real RPS instead of CPU (2026-09-20: CPU utilization was

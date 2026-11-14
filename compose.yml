@@ -116,7 +116,7 @@ services:
 
   postgres-candidates:
     container_name: app-candidates-db
-    image: postgres:18.6
+    image: postgres:18.7
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=password
@@ -135,7 +135,7 @@ services:
 
   postgres-job-offers:
     container_name: app-job-offers-db
-    image: postgres:18.6
+    image: postgres:18.7
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=password
@@ -206,7 +206,7 @@ services:
 
   postgres-hydra:
     container_name: hydra-db
-    image: postgres:18.6
+    image: postgres:18.7
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=password
@@ -285,7 +285,7 @@ services:
 
   prometheus:
     container_name: prometheus
-    image: prom/prometheus:v3.15.0
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --web.enable-remote-write-receiver
@@ -329,9 +329,9 @@ services:
 
   grafana:
     container_name: grafana
-    # 13.1.x, not 13.2.x: 13.2 shows anonymous users an "Unauthorized" toast on every visit
-    # (grafana/grafana#131876, fixed on main, not in any 13.2 release). Move up once 13.3 ships.
-    image: grafana/grafana:13.1.8
+    # >= 13.3: 13.2 shows anonymous users an "Unauthorized" toast on every visit
+    # (grafana/grafana#131876, fixed in 13.3, never in a 13.2 release).
+    image: grafana/grafana:13.3.1
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
