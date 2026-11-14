@@ -8,7 +8,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 @TestConfiguration(proxyBeanMethods = false)
 class PostgresContainerConfig {
 
-    private static final String POSTGRES_IMAGE = 'postgres:18.6'
+    private static final String POSTGRES_IMAGE = 'postgres:18.7'
 
     @Bean
     @ServiceConnection

@@ -548,7 +548,7 @@ config still looking right:
 
 ## Home Kubernetes Cluster (Raspberry Pi 5)
 
-Alongside Docker Compose, this project is being deployed to a home Kubernetes cluster (14× Raspberry Pi 5, `kubeadm`-based — not k3s, a deliberate choice to learn the full stack manually rather than rely on batteries-included defaults).
+Alongside Docker Compose, this project is being deployed to a home Kubernetes cluster (15× Raspberry Pi 5, `kubeadm`-based — not k3s, a deliberate choice to learn the full stack manually rather than rely on batteries-included defaults).
 
 Detailed, current state (node topology, architectural decisions, in-progress work, gotchas already hit) is tracked in `.claude/handoff-k8s-rpi-cluster.md` — read it at the start of any session touching the cluster, and keep it updated as work progresses.
 
@@ -567,14 +567,14 @@ The distilled, forward-looking history of what has actually moved the throughput
 | Node(s) | Taint | What runs there |
 |---|---|---|
 | `master` | `node-role.kubernetes.io/control-plane:NoSchedule` | Control plane only (apiserver, etcd, scheduler, controller-manager) |
-| `db-1`, `db-2` | `role=database:NoSchedule` | Postgres instances (one per node) |
+| `db-1`, `db-2`, `db-3` | `role=database:NoSchedule` | Postgres instances (one per node): `postgres-candidates` on `db-1`, `postgres-job-offers` on `db-2` (both C1), `postgres-hydra` on `db-3` (D0, `.52` — ~0.015 CPU at 2500 rps) |
 | `observability-1`, `observability-2`, `observability-3` | `role=observability:NoSchedule` | Prometheus, Grafana, Loki, otel-collector, Tempo components, Kafka, RustFS, Hubble Relay/UI. Kafka + Tempo's write path stay on `-1`, `otel-collector`/querier/query-frontend/backendWorker/backendScheduler on `-3` — `-1` alone crashed its kubelet under sustained 1200-1500rps load tests |
 | `platform-1` | `role=platform:NoSchedule` | Gateway ingress (`.100` L2 announcement), MetalLB controller, `local-path-provisioner`, self-hosted image registry (`.190`, replaces `ghcr.io`), `load-background` (k6 ambient load; its data PVC is `local-path`, so it's pinned here too). Single node, no failover for `.100` — accepted trade-off, since MetalLB L2 is active-passive per IP and a second platform node sat idle |
-| `sso-1` | `role=sso:NoSchedule` | Ory Hydra (SSO for app-to-app calls, see "SSO" above) and its Postgres — one replica, ~0.0012 CPU at 2500 rps thanks to app-job-offers' introspection cache. D0, `.60` |
+| `sso-1` | `role=sso:NoSchedule` | Ory Hydra (SSO for app-to-app calls, see "SSO" above; its Postgres is on `db-3`) — one replica, ~0.0012 CPU at 2500 rps thanks to app-job-offers' introspection cache. D0, `.60` |
 | `worker-1`–`worker-6` | none (generic) | `app-candidates` (3 replicas — HPA in `k8s-cluster/manifests/candidates/hpa.yaml` is **pinned at `minReplicas`==`maxReplicas`==3**: a scale-up hands a cold JVM its full traffic share with no LB slow-start and exhausts its connection pool, see handoff), `app-job-offers` (3 replicas, no HPA, `nodeAffinity` `bcm2712-stepping=c1` — never on D0 `worker-6`, which holds a candidates replica). A hard `podAntiAffinity` keeps exactly one app replica per worker (a shared node throttled the pod ~10x), so all 6 workers are occupied — no free node until another one is added |
 
-**Boards are not interchangeable (since 2026-10-03):** the 6 Rev 1.1 boards (BCM2712 D0 — memory writes 2-3× slower
-beyond L2) run `master`, `observability-1..3`, `sso-1` and `worker-6` (one `app-candidates` replica, which has CPU to
+**Boards are not interchangeable (since 2026-10-03):** the 7 Rev 1.1 boards (BCM2712 D0 — memory writes 2-3× slower
+beyond L2) run `master`, `observability-1..3`, `sso-1`, `db-3` (Hydra's Postgres) and `worker-6` (one `app-candidates` replica, which has CPU to
 spare); the 8 Rev 1.0 boards (C1) run `platform-1`, `db-1/2` and `worker-1..5`. Board → role mapping by MAC is in
 `k8s-cluster/ansible/inventory.ini`, and each node carries the label `bcm2712-stepping=c1|d0` from it
 (`cluster-init.yml`); keep both when changing roles — an `app-job-offers` replica on D0 dropped the ceiling from

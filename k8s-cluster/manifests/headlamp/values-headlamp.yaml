@@ -1,6 +1,6 @@
 # helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
 # kubectl apply -f namespace.yaml
-# helm install headlamp headlamp/headlamp -n headlamp -f values-headlamp.yaml --version 0.45.0
+# helm install headlamp headlamp/headlamp -n headlamp -f values-headlamp.yaml --version 0.46.0
 #
 # Chosen over the official Kubernetes Dashboard: that project is archived
 # (moved to kubernetes-retired/dashboard, upstream README itself points at
