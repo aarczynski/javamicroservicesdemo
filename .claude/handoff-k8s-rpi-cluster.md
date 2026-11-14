@@ -18,8 +18,8 @@ Prometheus/Loki/Grafana/Headlamp/Hubble + Tempo w architekturze `tempo-distribut
 `app-candidates`); 8× C1 → `platform-1`, `db-1/2`, `worker-1..5`. `app-job-offers` ma `nodeAffinity`
 `bcm2712-stepping=c1` (etykieta z `inventory.ini`, `cluster-init.yml`). Docelowo 15 płytek, plan w pkt 11b.
 
-**Klaster stoi na branchu `chore/dependency-upgrade`** (2026-11-13, jeszcze niezacommitowany; `experiment/sso`
-zmergowany do `main`), obrazy appek `deps-2026-11-13` (tag zamiast sha, bo zmiany niezacommitowane) — pkt 11e. Poprzednie podbicie
+**Klaster stoi na `main`** (2026-11-15: podbicie zależności i `experiment/sso` zmergowane), obrazy appek i
+`load-background` na `ea5e5a1` — pkt 11e. Poprzednie podbicie
 zależności wdrożone w całości 2026-10-15: Cilium 1.20.2, Gateway API v1.6.2, Strimzi 1.3.0, Prometheus chart
 29.37.0, Loki 18.15.1, tempo-distributed 3.12.0, otel-collector 0.162.0 (chart 0.176.0), Alloy 1.13.1, Grafana
 13.1.8 (chart 13.6.0 — 13.2 ma regres z toastem „Unauthorized” dla anonimów, grafana/grafana#131876, poprawka
@@ -233,7 +233,7 @@ stojącym kilka godzin.
    - Weryfikacja observability z `CLAUDE.md` (w tym linki logi ↔ trace) w Compose i na minikube zrobiona 2026-11-13
      razem z podbiciem zależności (pkt 11e) — wszystko przechodzi, spany Hydry dołączają do trace'u appki.
 
-11e. **Podbicie zależności 2026-11-13 (branch `chore/dependency-upgrade`).** Zrobione i sprawdzone w Compose i na
+11e. **Podbicie zależności 2026-11-13 (branch `chore/dependency-upgrade`, zmergowany do `main` 2026-11-15).** Zrobione i sprawdzone w Compose i na
    minikube: Gradle 9.9.1, Spring Boot 4.1.2, Spring Cloud 2025.1.4, Flyway 13.12.2, Instancio 6.2.1, agent OTel
    2.33.1 (SDK 1.67.0), Postgres 18.7 (też manifesty k8s), Prometheus v3.16.0 / Grafana 13.3.1 (Compose), Loki
    3.7.10, Tempo 3.1.1, otel-collector 0.165.0 (obraz Compose), k6 2.4.0, grpc-health-probe v0.4.62.
@@ -257,9 +257,11 @@ stojącym kilka godzin.
      wiszą w `ContainerCreating`, a rejestr `.190` bywa nieosiągalny (push z Maca: `connection refused`/timeout —
      po ustabilizowaniu przeszedł sam). Przed bootstrapem appki chodziły na `token-dedup-1`, nie na `63252da` z
      manifestu.
-   - **Zostało:** k6 2.4.0 dla `load-background` (`make k8s-deploy-load-background` taguje sha `HEAD`, więc dopiero po
-     commicie), po commicie przepiąć obrazy appek z `deps-2026-11-13` na sha, potem 10-min test 2500 rps (po ~2,5 h
-     rozgrzewki).
+   - **2026-11-15:** appki i `load-background` (k6 2.4.0) przepięte na sha `ea5e5a1`, weryfikacja observability OK.
+   - **Testy po podbiciu (10 min, 0% KO):** 2100 rps — p50/p95/p99 13/49/81 ms (przed: 15/58/98). 2500 rps ×3 —
+     28/110/270, 25/91/150, 27/96/163 ms (przed: 41/138/225). Pierwszy przebieg ~2 h po wdrożeniu miał szczyt 3,2 s:
+     replika `app-candidates` na D0 `worker-6` przy 100% CPU, throttling 52%, pauzy młodego GC 32–43 ms (C1 ~10 ms).
+     Kolejne przebiegi spokojniejsze, ale ta replika nadal ma ~2× dłuższy p99 niż repliki na C1.
    - Świadomie poza tym podbiciem: Kubernetes 1.36.4 → 1.37.2 (albo patch 1.36.6) — `kubeadm upgrade` node po
      node'zie, osobna operacja (`kubernetes_version` w `ansible/group_vars/all.yml`).
 
