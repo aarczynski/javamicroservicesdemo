@@ -278,6 +278,47 @@ stojącym kilka godzin.
    - Panele: wziąć z dashboardu Compose (te same nazwy metryk po przejściu przez collector — uwaga na dopisywane
      `_total`). Po wdrożeniu: 10-min test 2500 rps, czy exporter (scrape co 15 s) nie zabiera CPU z db-2 (~63%).
 
+11f. **Nauka Kafki na tym projekcie (dodane 2026-12-06, propozycje — nic nie wybrane).**
+   - **Ops na istniejącej Kafce** (`tempo-distributed`, `observability-1`): topiki/partycje/consumer groupy Tempo,
+     consumer lag w Grafanie pod load testem, retencja i segmenty (por. OOM `block-builder` w pkt 6). Nie publikować
+     tam eventów appek — `-1` już padał pod obciążeniem.
+   - **a) `SearchPerformed` (na start):** `app-candidates` po `matching-offers` publikuje event (skille, lokalizacja,
+     liczba wyników, top score), osobny konsument agreguje statystyki (top skille, wyszukiwania bez wyników).
+     Producer (`acks`, batching, `linger.ms`), klucze/partycjonowanie, consumer groupy, rebalans, offsety. Ruch od
+     razu z `load-background`/Gatlinga.
+   - **b) Transactional outbox + Debezium (CDC z Postgresa)** w `app-job-offers` — porównanie z triggerami
+     `job_offer_match` (ta sama transakcja vs eventual consistency).
+   - **c) Powiadomienia „nowa oferta pasuje do kandydata”:** `JobOfferPublished` → odwrotne dopasowanie →
+     powiadomienie. Idempotencja konsumenta, retry, DLQ, kolejność per klucz.
+   - **Uwagi:** zrewidować decyzję o samplingu z 2026-09-28 (`CLAUDE.md` → „Trace sampling”: callback producera kończy
+     się po local root → span ginie; konsument ma własny local root). Na start Kafka w `compose.yml` — na klastrze brak
+     wolnego node'a. Obciążanie Kafki: `xk6-kafka` albo plugin Kafka do Gatlinga.
+   - **CDC/CQRS — user chce się tym pobawić (2026-12-06).** `app-job-offers` to już CQRS w jednej bazie (model zapisu
+     → `job_offer_match` przez triggery). Eksperyment: zasilić projekcję poza tą bazą przez Debezium (WAL → Kafka,
+     zasób `KafkaConnect` w Strimzi) i porównać z triggerami (spójność, koszt zapisu, bulk load). Wymaga
+     `wal_level=logical` (restart Postgresa); pilnować slotu replikacyjnego — stojący Debezium = WAL rośnie bez końca.
+     Najlepiej na danych, które się zmieniają (pkt 11g).
+   - **Gdzie broker na klastrze: `db-3`** (tylko `postgres-hydra`, ~0,015 CPU). Drugi zasób `Kafka` (np. `app-events`)
+     w istniejącym operatorze Strimzi, na wzór `kafka/kafka-cluster.yaml`: 1 broker `dual-role`, `nodeAffinity`
+     hostname `db-3`, toleracja `role=database`. Zapas: `sso-1`. Nie `observability-1`, `platform-1`, workery,
+     `db-1/2`. Sprawdzić `Allocatable` pamięci `db-3`. Prawdziwy koszt to CPU producera w `app-candidates` (~2,4/3 przy
+     2500 rps) — po wdrożeniu 10-min run 2500 rps vs ostatni wpis w RPS-SCALING.
+
+11g. **Stały napływ ofert i kandydatów + retencja (dodane 2026-12-06, user chce zrobić).** Dziś dane są statyczne
+   (jednorazowy `*load-data`). Cel: dane zmieniają się w sposób ciągły, ale nie rosną bez końca.
+   - **Napływ:** ciągłe tworzenie nowych ofert i kandydatów (oraz zmiany istniejących — np. pensja, skille), w tempie do
+     ustalenia. `app-job-offers` nie ma dziś endpointów zapisu (CLAUDE.md: bez CRUD) — trzeba zdecydować, czym pisać
+     (nowe endpointy vs osobny writer), i dopisać to do opisu serwisu w CLAUDE.md.
+   - **Retencja:** oferty po czasie → `status` nieaktywny (soft) i/lub hard delete; kandydaci — hard delete po czasie.
+     Wybór soft vs hard do ustalenia; przy soft i tak docelowo kasować stare nieaktywne, żeby tabele nie rosły.
+   - **Pułapki:** zapisy idą z `job_offer_match.sync` włączonym (triggery w transakcji zapisu), więc kosztują też
+     `app-job-offers`/db-2. Update/delete czyści bity visibility map → index-only scan `idx_job_offer_match_search`
+     sięga do tabeli do następnego autovacuum (niemierzone, pkt 1) — strojenie autovacuum na `job_offer_match`,
+     pomiar 10-min 2500 rps z zapisami w tle. Usuwani kandydaci rozjeżdżają się z `candidatesDataFile` i z UUID-ami
+     w `load-background` (404 zamiast wyszukiwań) — Gatling/k6 musi brać ID z żywej bazy albo kasować tylko
+     kandydatów spoza puli testowej (por. pkt 10).
+   - Daje realny strumień zmian pod CDC/Kafkę (pkt 11f) i realistyczny obraz read modelu pod zapisami.
+
 12. Dalekie / niepriorytetowe: HA Postgresa (CloudNativePG/Patroni — `local-path` trzyma PV na dysku node'a),
    GitOps (ArgoCD/Flux), rozszerzenie `HTTPRoute`, dashboard I/O dysku Postgresa.
 
